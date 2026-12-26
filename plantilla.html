@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chispa — salta y dispara</title>
+<style>
+  html,body{margin:0;height:100%;background:#121212;color:#eee;font:16px system-ui,sans-serif}
+  body{display:flex;flex-direction:column;box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;
+       padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  canvas{flex:1;min-height:0;width:100%;object-fit:contain;image-rendering:pixelated}
+  nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 12px}
+  .cruz{display:grid;grid-template-columns:repeat(3,56px);grid-auto-rows:56px;gap:8px}
+  .acciones{display:grid;gap:8px}
+  button{min-width:56px;min-height:56px;border:2px solid #eee;border-radius:14px;background:#262626;color:#eee;font:600 17px system-ui,sans-serif}
+  .acciones button{min-width:112px}
+  button.on{background:#ffd84a;color:#121212;transform:scale(.95)}
+  button:focus-visible{outline:3px solid #6cd6e0;outline-offset:3px}
+  p{margin:0 0 8px;text-align:center;color:#bbb}
+</style>
+<canvas width="320" height="180" role="img" aria-label="Chispa, un hombre con casco y chaqueta coral que salta y dispara"></canvas>
+<nav>
+  <div class="cruz">
+    <span></span><button id="far" aria-label="Alejarse">▲</button><span></span>
+    <button id="left" aria-label="Ir a la izquierda">◀</button>
+    <button id="near" aria-label="Acercarse">▼</button>
+    <button id="right" aria-label="Ir a la derecha">▶</button>
+  </div>
+  <div class="acciones">
+    <button id="jump">⤒ Saltar</button>
+    <button id="shoot">✦ Disparar</button>
+  </div>
+</nav>
+<p>Flechas o WASD: caminar · ↓ se acerca, ↑ se aleja · Espacio salta · X dispara</p>
+<script>
+const bytes = Uint8Array.from(atob("__WASM__"), c => c.charCodeAt(0));
+WebAssembly.instantiate(bytes).then(({instance}) => {
+  const w = instance.exports, ctx = document.querySelector('canvas').getContext('2d');
+  const img = new ImageData(new Uint8ClampedArray(w.memory.buffer, w.pixels(), 320*180*4), 320, 180);
+  const bits = {left:1, right:2, near:4, far:8};
+  const keys = {ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right', ArrowDown:'near', KeyS:'near',
+                ArrowUp:'far', KeyW:'far', Space:'jump', KeyX:'shoot', KeyJ:'shoot'};
+  const down = new Set();
+  const set = (id, on) => {
+    document.getElementById(id).classList.toggle('on', on);
+    if (!(id in bits)) { if (on) w[id](); return; }
+    on ? down.add(id) : down.delete(id);
+    w.hold([...down].reduce((m, d) => m | bits[d], 0));
+  };
+  for (const id of ['left','right','near','far','jump','shoot']) {
+    const b = document.getElementById(id);
+    // actúa al presionar, no al soltar
+    b.addEventListener('pointerdown', e => { e.preventDefault(); set(id, true); });
+    for (const ev of ['pointerup','pointercancel','pointerleave']) b.addEventListener(ev, () => set(id, false));
+    // Enter o lector de pantalla: un paso corto
+    b.addEventListener('click', e => { if (e.detail === 0) { set(id, true); setTimeout(() => set(id, false), 250); } });
+  }
+  addEventListener('keydown', e => {
+    const a = keys[e.code];
+    if (!a) return;
+    e.preventDefault();
+    if (!e.repeat) set(a, true);
+  });
+  addEventListener('keyup', e => { if (keys[e.code]) { e.preventDefault(); set(keys[e.code], false); } });
+  addEventListener('blur', () => Object.keys(bits).forEach(id => set(id, false)));
+  let last = performance.now(), acc = 0;
+  requestAnimationFrame(function loop(now) {
+    acc += Math.min(now - last, 100); last = now;
+    while (acc >= 1000/60) { w.step(); acc -= 1000/60; }
+    ctx.putImageData(img, 0, 0);
+    requestAnimationFrame(loop);
+  });
+});
+</script>
+</html>
