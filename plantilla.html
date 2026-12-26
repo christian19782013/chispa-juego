@@ -19,7 +19,7 @@
   header button{min-height:48px;padding:0 16px}
   p{margin:0 0 8px;text-align:center;color:#bbb}
 </style>
-<header><span>Puntos: <b id="puntos">0</b></span><button id="sonido" aria-pressed="true">🔊 Sonido</button></header>
+<header><span role="status">Nivel <b id="nivel">1</b></span><span>Puntos: <b id="puntos">0</b></span><button id="sonido" aria-pressed="true">🔊 Sonido</button></header>
 <canvas width="320" height="180" role="img" aria-label="Chispa, un hombre con casco y chaqueta coral que salta y dispara"></canvas>
 <nav>
   <div class="cruz">
@@ -66,7 +66,7 @@ WebAssembly.instantiate(bytes).then(({instance}) => {
   addEventListener('keyup', e => { if (keys[e.code]) { e.preventDefault(); set(keys[e.code], false); } });
   addEventListener('blur', () => Object.keys(bits).forEach(id => set(id, false)));
   // sonidos generados por código; el navegador solo los permite tras un toque o tecla
-  let audio, muted = false, shown = 0;
+  let audio, muted = false, shown = 0, lv = 1;
   const wake = () => { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; audio ||= new A(); if (audio.state !== 'running') audio.resume(); };
   for (const ev of ['pointerdown','pointerup','keydown']) addEventListener(ev, wake, true);
   const beep = (from, to, secs, type) => {
@@ -81,6 +81,7 @@ WebAssembly.instantiate(bytes).then(({instance}) => {
     if (bits & 2) beep(220, 660, 0.18, 'triangle');
     if (bits & 4) beep(440, 1320, 0.22, 'square');
     if (bits & 8) beep(160, 90, 0.15, 'sawtooth');
+    if (bits & 16) beep(330, 1760, 0.6, 'triangle');
   };
   const mute = document.getElementById('sonido');
   mute.addEventListener('click', () => {
@@ -95,6 +96,7 @@ WebAssembly.instantiate(bytes).then(({instance}) => {
     while (acc >= 1000/60) { w.step(); acc -= 1000/60; }
     ctx.putImageData(img, 0, 0);
     play(w.take_sounds());
+    if (w.level() !== lv) document.getElementById('nivel').textContent = lv = w.level();
     if (w.score() !== shown) document.getElementById('puntos').textContent = shown = w.score();
     requestAnimationFrame(loop);
   });

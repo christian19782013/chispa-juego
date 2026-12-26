@@ -16,9 +16,17 @@ WebAssembly.instantiate(fs.readFileSync(__dirname + '/chispa.wasm')).then(({inst
   // puntuación: un dron a la derecha, a la misma profundidad
   walk(8, 200); walk(4, 20); walk(2, 1);
   const before = w.score(); w.take_sounds();
-  run(12); w.add_drone(w.pos_x() + 80, w.depth()); w.shoot(); run(20);
+  run(12); w.add_enemy(w.pos_x() + 80, w.depth(), 0); w.shoot(); run(20);
   assert(w.score() > before, 'el disparo no puntúa'); assert(w.take_sounds() & 4, 'sin sonido de acierto');
+  // subir de nivel: enemigos a tiro hasta llegar al 5
+  assert.strictEqual(w.level(), 1);
+  for (let i = 0; i < 200 && w.level() < 5; i++) {
+    walk(2, 200); walk(1, 60); walk(2, 1); // en medio, mirando a la derecha
+    w.add_enemy(w.pos_x() + 70, w.depth(), i % 2 ? 2 : 0);
+    for (let j = 0; j < 4; j++) { w.shoot(); run(12); }
+  }
+  assert.strictEqual(w.level(), 5, 'no sube de nivel');
   // nadie muere: tras mucho tiempo rodeado de drones se puede seguir jugando
   run(5000); w.jump(); run(15); assert(w.height() > 30, 'deja de responder');
-  console.log('OK: camina, salta, dispara, puntúa y nunca muere');
+  console.log('OK: camina, salta, dispara, puntúa, sube de nivel y nunca muere');
 });

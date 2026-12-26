@@ -1,6 +1,6 @@
 # Chispa
 
-Juego mínimo en WebAssembly: un hombre con casco que camina, se acerca, salta y dispara a drones. Con puntuación y sonido; nunca muere.
+Juego mínimo en WebAssembly: un hombre con casco que camina, se acerca, salta y dispara. Cinco niveles, cuatro tipos de enemigos, puntuación y sonido; nunca muere.
 
 **Jugar:** https://christian19782013.github.io/chispa-juego/
 
