@@ -13,5 +13,12 @@ WebAssembly.instantiate(fs.readFileSync(__dirname + '/chispa.wasm')).then(({inst
   run(60); assert.strictEqual(w.height(), 0, 'no aterriza');
   w.shoot(); w.shoot(); assert.strictEqual(w.active_shots(), 1, 'cadencia');
   run(100); assert.strictEqual(w.active_shots(), 0, 'la chispa no desaparece');
-  console.log('OK: camina, se acerca, se aleja, salta y dispara');
+  // puntuación: un dron a la derecha, a la misma profundidad
+  walk(8, 200); walk(4, 20); walk(2, 1);
+  const before = w.score(); w.take_sounds();
+  run(12); w.add_drone(w.pos_x() + 80, w.depth()); w.shoot(); run(20);
+  assert(w.score() > before, 'el disparo no puntúa'); assert(w.take_sounds() & 4, 'sin sonido de acierto');
+  // nadie muere: tras mucho tiempo rodeado de drones se puede seguir jugando
+  run(5000); w.jump(); run(15); assert(w.height() > 30, 'deja de responder');
+  console.log('OK: camina, salta, dispara, puntúa y nunca muere');
 });

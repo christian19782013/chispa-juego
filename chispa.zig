@@ -15,8 +15,19 @@ var held: u32 = 0; // 1 izquierda, 2 derecha, 4 acercarse, 8 alejarse
 const Face = enum(u32) { front, back, left, right };
 var face: Face = .front;
 
-const Shot = struct { x: f32, y: f32, r: f32, dx: f32, dy: f32, dr: f32, life: u32 };
+const Shot = struct { x: f32, z: f32, h: f32, dx: f32, dz: f32, life: u32 };
 var shots: [8]?Shot = @splat(null);
+
+// Drones: nunca hacen daño, solo rebotan contra ti.
+const Drone = struct { x: f32, z: f32, push: f32 = 0 };
+var drones: [4]?Drone = @splat(null);
+const Burst = struct { x: f32, y: f32, s: f32, t: u32 };
+var bursts: [4]?Burst = @splat(null);
+var points: u32 = 0;
+var sounds: u32 = 0; // 1 disparo, 2 salto, 4 acierto, 8 rebote
+var spawn_in: u32 = 90;
+var seed: u32 = 0x2f6b9d1;
+var tick: u32 = 0;
 
 export fn pixels() [*]u32 {
     return &fb;
@@ -45,35 +56,107 @@ export fn active_shots() u32 {
     return n;
 }
 
+fn scaleAt(d: f32) f32 {
+    return 1 + d * 1.75;
+}
+fn feetAt(d: f32) f32 {
+    return 112 + d * 64;
+}
 fn scale() f32 {
-    return 1 + z * 1.75;
+    return scaleAt(z);
 }
 fn feet() f32 {
-    return 112 + z * 64;
+    return feetAt(z);
+}
+
+export fn score() u32 {
+    return points;
+}
+export fn take_sounds() u32 {
+    defer sounds = 0;
+    return sounds;
+}
+export fn add_drone(x: f32, d: f32) void {
+    for (&drones) |*slot| {
+        if (slot.* != null) continue;
+        slot.* = .{ .x = x, .z = d };
+        return;
+    }
+}
+fn random() u32 {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed;
 }
 
 export fn shoot() void {
     if (cooldown > 0) return;
     const s = scale();
-    const sy = feet() - (y + 33) * s;
     for (&shots) |*slot| {
         if (slot.* != null) continue;
+        const h = y + 33;
         slot.* = switch (face) {
-            .right => .{ .x = px + 28 * s, .y = sy, .r = 3 * s, .dx = 5, .dy = 0, .dr = 0, .life = 70 },
-            .left => .{ .x = px - 28 * s, .y = sy, .r = 3 * s, .dx = -5, .dy = 0, .dr = 0, .life = 70 },
-            // de frente la chispa viene hacia ti y crece; de espaldas se aleja
-            .front => .{ .x = px + 14 * s, .y = sy, .r = 3 * s, .dx = 0.6, .dy = 1, .dr = 0.9, .life = 30 },
-            .back => .{ .x = px + 14 * s, .y = sy, .r = 3 * s, .dx = 0, .dy = -1.2, .dr = -0.08 * s, .life = 30 },
+            .right => .{ .x = px + 28 * s, .z = z, .h = h, .dx = 5, .dz = 0, .life = 70 },
+            .left => .{ .x = px - 28 * s, .z = z, .h = h, .dx = -5, .dz = 0, .life = 70 },
+            // de frente la chispa viene hacia ti; de espaldas se aleja
+            .front => .{ .x = px + 14 * s, .z = z, .h = h, .dx = 0, .dz = 0.03, .life = 35 },
+            .back => .{ .x = px + 14 * s, .z = z, .h = h, .dx = 0, .dz = -0.03, .life = 35 },
         };
         cooldown = 10;
         flash = 6;
+        sounds |= 1;
         return;
+    }
+}
+
+fn updateDrones() void {
+    spawn_in -|= 1;
+    if (spawn_in == 0) {
+        const side_x: f32 = if (random() & 1 == 0) -20 else W + 20;
+        add_drone(side_x, @as(f32, @floatFromInt(random() % 100)) / 100);
+        spawn_in = 80 + random() % 60;
+    }
+    for (&drones) |*slot| {
+        if (slot.*) |*d| {
+            if (d.push != 0) {
+                d.x += d.push;
+                d.push *= 0.93;
+                if (@abs(d.push) < 0.4) d.push = 0;
+            } else {
+                d.x += if (d.x < px) 0.7 else -0.7;
+                d.z += if (d.z < z) 0.004 else -0.004;
+            }
+            // rebote: te toca y se aleja, sin daño
+            if (d.push == 0 and @abs(d.x - px) < 16 * scale() and @abs(d.z - z) < 0.15) {
+                d.push = if (d.x < px) -6 else 6;
+                sounds |= 8;
+            }
+        }
+    }
+}
+
+fn hits() void {
+    for (&shots) |*shot_slot| {
+        const s = shot_slot.* orelse continue;
+        for (&drones) |*drone_slot| {
+            const d = drone_slot.* orelse continue;
+            const k = scaleAt(d.z);
+            if (@abs(s.x - d.x) > 12 * k or @abs(s.z - d.z) > 0.2 or @abs(s.h - 33) > 30) continue;
+            bursts[points % bursts.len] = .{ .x = d.x, .y = feetAt(d.z) - 33 * k, .s = k, .t = 18 };
+            points += 1;
+            sounds |= 4;
+            drone_slot.* = null;
+            shot_slot.* = null;
+            break;
+        }
     }
 }
 
 export fn step() void {
     if (buffer > 0 and y == 0) {
         vy = 5.6;
+        sounds |= 2;
         buffer = 0;
     }
     buffer -|= 1;
@@ -105,13 +188,21 @@ export fn step() void {
     px = @min(@max(px, 30), W - 30);
     z = @min(@max(z, 0), 1);
     if (held != 0) walk +%= 1 else walk = 0;
+    tick +%= 1;
     for (&shots) |*slot| {
         if (slot.*) |*s| {
             s.x += s.dx;
-            s.y += s.dy;
-            s.r = @max(s.r + s.dr, 1);
+            s.z += s.dz;
             s.life -= 1;
-            if (s.life == 0 or s.x < -20 or s.x > W + 20) slot.* = null;
+            if (s.life == 0 or s.x < -20 or s.x > W + 20 or s.z < -0.3 or s.z > 1.3) slot.* = null;
+        }
+    }
+    updateDrones();
+    hits();
+    for (&bursts) |*slot| {
+        if (slot.*) |*b| {
+            b.t -= 1;
+            if (b.t == 0) slot.* = null;
         }
     }
     draw();
@@ -232,6 +323,35 @@ fn front(behind: bool) void {
     ball(13.5, 23.5, 2, 2, if (flash > 0) sun else teal);
 }
 
+fn drone(d: Drone) void {
+    const k = scaleAt(d.z);
+    const bob: f32 = if ((tick / 12) % 2 == 0) 0 else 1.5;
+    const cy = feetAt(d.z) - (33 + bob) * k;
+    const spin: f32 = if ((tick / 3) % 2 == 0) 9 else 4;
+    oval(d.x, feetAt(d.z), 7 * k, 1.5 * k, 0xff3f3228); // sombra
+    fill(d.x - 0.7 * k, cy - 11 * k, d.x + 0.7 * k, cy - 7 * k, ink);
+    fill(d.x - spin * k, cy - 12 * k, d.x + spin * k, cy - 10.5 * k, white); // hélice
+    oval(d.x, cy, 10 * k, 8 * k, ink);
+    oval(d.x, cy, 8.5 * k, 6.5 * k, 0xff9a4fb0);
+    oval(d.x, cy - 0.5 * k, 4 * k, 3.5 * k, white);
+    oval(d.x, cy - 0.5 * k, 2 * k, 2 * k, ink);
+}
+fn spark(s: Shot) void {
+    const k = scaleAt(s.z);
+    const cy = feetAt(s.z) - s.h * k;
+    oval(s.x, cy, 3 * k, 3 * k, sun);
+    oval(s.x, cy, 1.4 * k, 1.4 * k, white);
+}
+// lo que está detrás del jugador se dibuja antes, lo de delante después
+fn world(near: bool) void {
+    for (drones) |slot| {
+        if (slot) |d| if ((d.z > z) == near) drone(d);
+    }
+    for (shots) |slot| {
+        if (slot) |s| if ((s.z >= z) == near) spark(s);
+    }
+}
+
 fn draw() void {
     fill(0, 0, W, 100, 0xff3a2226);
     oval(260, 36, 16, 16, 0xff5a4a6a);
@@ -241,15 +361,20 @@ fn draw() void {
     for ([_]f32{ 108, 120, 138, 162 }) |line| fill(0, line, W, line + 1, 0xff6e5a48);
     oval(px, feet(), 13 * scale(), 2.5 * scale(), 0xff3f3228); // sombra
 
+    world(false);
     switch (face) {
         .front => front(false),
         .back => front(true),
         .left, .right => side(),
     }
-    for (shots) |slot| {
-        if (slot) |s| {
-            oval(s.x, s.y, s.r, s.r, sun);
-            oval(s.x, s.y, s.r * 0.45, s.r * 0.45, white);
+    world(true);
+    for (bursts) |slot| {
+        if (slot) |b| {
+            const r = @as(f32, @floatFromInt(18 - b.t)) * 1.2 * b.s;
+            const size = 1.5 * b.s;
+            for ([_][2]f32{ .{ 1, 0 }, .{ -1, 0 }, .{ 0, 1 }, .{ 0, -1 }, .{ 0.7, 0.7 }, .{ -0.7, 0.7 }, .{ 0.7, -0.7 }, .{ -0.7, -0.7 } }) |dir| {
+                oval(b.x + dir[0] * r, b.y + dir[1] * r, size, size, sun);
+            }
         }
     }
 }

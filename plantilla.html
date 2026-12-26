@@ -15,8 +15,11 @@
   .acciones button{min-width:112px}
   button.on{background:#ffd84a;color:#121212;transform:scale(.95)}
   button:focus-visible{outline:3px solid #6cd6e0;outline-offset:3px}
+  header{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;font-size:18px}
+  header button{min-height:48px;padding:0 16px}
   p{margin:0 0 8px;text-align:center;color:#bbb}
 </style>
+<header><span>Puntos: <b id="puntos">0</b></span><button id="sonido" aria-pressed="true">🔊 Sonido</button></header>
 <canvas width="320" height="180" role="img" aria-label="Chispa, un hombre con casco y chaqueta coral que salta y dispara"></canvas>
 <nav>
   <div class="cruz">
@@ -62,11 +65,37 @@ WebAssembly.instantiate(bytes).then(({instance}) => {
   });
   addEventListener('keyup', e => { if (keys[e.code]) { e.preventDefault(); set(keys[e.code], false); } });
   addEventListener('blur', () => Object.keys(bits).forEach(id => set(id, false)));
+  // sonidos generados por código; el navegador solo los permite tras un toque o tecla
+  let audio, muted = false, shown = 0;
+  const wake = () => { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; audio ||= new A(); if (audio.state !== 'running') audio.resume(); };
+  for (const ev of ['pointerdown','pointerup','keydown']) addEventListener(ev, wake, true);
+  const beep = (from, to, secs, type) => {
+    const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+    o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + secs);
+    g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + secs);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + secs);
+  };
+  const play = bits => {
+    if (muted || !audio) return;
+    if (bits & 1) beep(880, 220, 0.12, 'square');
+    if (bits & 2) beep(220, 660, 0.18, 'triangle');
+    if (bits & 4) beep(440, 1320, 0.22, 'square');
+    if (bits & 8) beep(160, 90, 0.15, 'sawtooth');
+  };
+  const mute = document.getElementById('sonido');
+  mute.addEventListener('click', () => {
+    muted = !muted;
+    mute.setAttribute('aria-pressed', String(!muted));
+    mute.textContent = muted ? '🔇 Silencio' : '🔊 Sonido';
+    mute.blur(); // que Espacio siga saltando
+  });
   let last = performance.now(), acc = 0;
   requestAnimationFrame(function loop(now) {
     acc += Math.min(now - last, 100); last = now;
     while (acc >= 1000/60) { w.step(); acc -= 1000/60; }
     ctx.putImageData(img, 0, 0);
+    play(w.take_sounds());
+    if (w.score() !== shown) document.getElementById('puntos').textContent = shown = w.score();
     requestAnimationFrame(loop);
   });
 });
